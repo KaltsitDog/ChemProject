@@ -1,0 +1,85 @@
+name: 镜像同步 Gitee to GitHub
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-from-gitee
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 从 Gitee 镜像克隆并推到 GitHub
+        env:
+          #用 Actions 每次运行自动签发的 GITHUB_TOKEN，不再依赖手动配置的 GH_TOKEN
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SRC_REPO: https://gitee.com/peach_moon/chem_project.git
+        run: |
+          set -eo pipefail
+
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::GITHUB_TOKEN 为空，无法推送到 GitHub"
+            exit 1
+          fi
+
+          export GIT_TERMINAL_PROMPT=0
+
+          #克隆：Gitee 偶发抖动时会卡住或失败，最多试 3 次，每次限时 150 秒
+          cloned=0
+          for i in 1 2 3; do
+            echo "== clone 第 ${i} 次 $(date -u '+%H:%M:%S') =="
+            rm -rf repo.git
+            if timeout 150 git clone --mirror "${SRC_REPO}" repo.git; then
+              cloned=1
+              break
+            fi
+            echo "::warning::clone 第 ${i} 次失败，10 秒后重试"
+            sleep 10
+          done
+          if [ "${cloned}" -ne 1 ]; then
+            echo "::error::从 Gitee 克隆连续 3 次失败，先确认 gitee 仓库可以匿名访问"
+            exit 1
+          fi
+
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+
+          #推送：网络抖动时同样重试；--prune 让 Gitee 上删掉的分支和标签在 GitHub 上也消失
+          pushed=0
+          for i in 1 2 3; do
+            echo "== push 第 ${i} 次 $(date -u '+%H:%M:%S') =="
+            if timeout 150 git -C repo.git push --force --prune "$remote" \
+              "refs/heads/*:refs/heads/*" \
+              "refs/tags/*:refs/tags/*"; then
+              pushed=1
+              break
+            fi
+            echo "::warning::push 第 ${i} 次失败，10 秒后重试"
+            sleep 10
+          done
+          if [ "${pushed}" -ne 1 ]; then
+            echo "::error::推送到 GitHub 连续 3 次失败，检查工作流的 contents: write 权限"
+            exit 1
+          fi
+
+          #推送后逐个核对分支和标签，任何一处不一致都让本次运行失败
+          expected="$(git -C repo.git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags | sort)"
+          actual="$(git ls-remote "$remote" 'refs/heads/*' 'refs/tags/*' | awk '{print $1" "$2}' | grep -v '\^{}$' | sort)"
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::推送后两端的分支或标签不一致"
+            echo "--- Gitee ---"
+            echo "$expected"
+            echo "--- GitHub ---"
+            echo "$actual"
+            exit 1
+          fi
+
+          echo "== 同步完成 $(date -u '+%Y-%m-%d %H:%M:%S') UTC =="
+          echo "$actual"
