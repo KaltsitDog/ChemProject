@@ -1,0 +1,16 @@
+* text=auto
+*.py text eol=lf
+*.csv text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+LICENSE text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+*.npy binary
+*.npz binary
+*.png binary
+*.pt binary
+*.pth binary
+*.ckpt binary
+*.safetensors binary

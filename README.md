@@ -1,72 +1,57 @@
-# 含能材料 QSAR（爆热 DH / 热分解温度 TDT）
+# 有机小分子热分解温度预测
 
-> 主仓库（Gitee）：<https://gitee.com/peach_moon/chem_project>
+本项目从分子结构预测有机小分子的热分解温度。主打分集包含 **1,424 条有效记录**。训练池有 **2,471 行**，其中 **2,468 条**标签有效。主模型固定融合表格先验网络（0.67）与图神经网络（0.33）。
 
-> GitHub 镜像：<https://github.com/KaltsitDog/ChemProject>
+| 评估协议 | 划分 | R² | MAE（度） | RMSE（度） |
+| --- | --- | ---: | ---: | ---: |
+| **主基准** | 随机十折 × 5 套 | **0.7714** | **23.09** | **31.56** |
+| 骨架留出 | 骨架五折 × 3 套 | 0.7235 | 25.93 | 34.54 |
+| 分子式留出 | 分子式五折 × 3 套 | 0.7508 | 24.47 | 33.07 |
 
-含能材料（炸药 / 高能化合物）的 QSAR 回归项目：用分子结构（SMILES）预测爆热 Q 和热分解温度 Td。特征由 RDKit / Mordred 的 2D 描述符与 xTB 半经验量化算出的 WBO、BDE 拼接而成。
-
-技术栈：RDKit、Mordred、xTB GFN2、scikit-learn、XGBoost。
-
-## 数据
-
-| 模块 | 数据 | 任务 |
-| --- | --- | --- |
-| DH | `DH/data/test.xlsx`（88 条） | 爆热 Q（cal/g） |
-| TDT | `TDT/data/fixed.xlsx`（1426 条） | 热分解温度 Td（°C） |
-
-## 结果
-
-| 模块 | 口径 | R² | MAE |
-| --- | --- | ---: | ---: |
-| DH | 随机 10 折 CV | **0.777 ± 0.130** | 133.7 |
-| DH | Murcko 骨架 8 : 2 留出（70 / 18） | 0.787 | 190.6 |
-| TDT | 随机 10 折（3 个种子平均，bag3） | **0.7073** | 26.81 |
-| TDT | 骨架 8 : 2 × 5 种子 | 0.6559 ± 0.0268 | 30.34 |
-| TDT | 骨架分组 10 折 | 0.6104 ± 0.1376 | 29.48 |
-## 目录
-
-```
-chem_project/
-├── config.py                    # 唯一的路径出口
-├── requirements.txt
-├── DH/
-│   ├── data/test.xlsx
-│   └── notebook/                # RandomForestRegressor 等文件
-└── TDT/
-    ├── data/                    # fixed.xlsx（主表）/ source/（两篇原始表）
-    └── notebook/
-        ├── data_prep/           # fixed_provenance / source_vs_td / unique
-        └── modeling/            # Features_Producer / test / 3D_try / BDE_Producer
-```
-
-## 快速开始
+在仓库根目录用 Python 3.11 安装最小依赖并核对主成绩。
 
 ```bash
-conda create -n chem python=3.11 -y
-conda activate chem
-pip install -r requirements.txt
-python config.py
+python -m pip install -r requirements-verify.txt
+python verify/复算成绩.py
 ```
 
-- **数据清洗**：`TDT/notebook/data_prep/fixed_provenance.ipynb` → `source_vs_td.ipynb`
-- **DH 模型**：`DH/notebook/RandomForestRegressor.ipynb`
-- **TDT 模型**：`TDT/notebook/modeling/Features_Producer.ipynb` → `TDT/notebook/modeling/test.ipynb`
+预期打印三个协议的结果和“与登记值对照：全部对上”，并写入 `verify/复算结果.json`。安装完成后，验证只读冻结预测和标签，几秒即可离线完成，无需 GPU 或模型权重。
 
-跑 TDT 模型需要仓库外的 `Parents/`（1426 个 `parent_XXXX/`，含 `conf.xyz`、`wbo`）和 `xtb_work/BDE/`，用 `CHEM_PARENTS` / `CHEM_XTB_WORK` 指过去。
+## 仓库地图
 
-从零重算几何 / BDE 另需 xTB，设 `CHEM_XTB`。
+| 路径 | 内容 |
+| --- | --- |
+| [data/](data/) | 主表标签、训练池、池元数据、4 列量子特征、11 套 80 张折表和 5 个冻结预测目录。 |
+| [code/server/](code/server/) | 表格先验网络、图神经网络和四模型集成的训练入口，以及固定融合权重的复算入口。 |
+| [code/local/](code/local/) | 从冻结预测复算表 10/11 的集成与融合对照。 |
+| [verify/](verify/) | 结构自检、冻结预测和重训产物的评分脚本，以及参考 JSON。 |
+| [analysis_20261215/ch5_rand5/](analysis_20261215/ch5_rand5/) | 随机五套的逐分子分析、汇总和绘图脚本。 |
+| [figs/](figs/) | 温度分布、模型成绩与误差分析的 11 张 PNG。 |
+| [docs/](docs/) · [weights/](weights/) | 复现命令、数据字典和外部权重清单。 |
 
-若不想重算特征，可使用 TDT 特征缓存（`features_1426.npz`，8.3 MB）：[Gitee Releases](https://gitee.com/peach_moon/chem_project/releases/tag/data-v1) / [GitHub Releases](https://github.com/KaltsitDog/ChemProject/releases/tag/data-v1)。meta 里的绝对路径已清掉，下载后放 TDT/out/，`test.ipynb` 不用先跑 `Features_Producer`。
+## 验证与复算
 
-`DH/notebook` 的 5 本要在 `DH/notebook` 目录下打开（它们用 `Path.cwd().parent`），其余 notebook 从仓库根打开即可。
+以下命令也在仓库根目录运行，使用同一组最小依赖。
 
-更细的复现检查点、排错和版本表见 [`docs/reproduction.md`](docs/reproduction.md)。
+```bash
+python verify/自检包.py
+python verify/复算重训集成.py --根 data/pred/ens4_91
+python code/local/ensemble_table10_11_91.py
+python code/server/学权重_91.py --不写文件
+```
 
-## 数据说明
+- 自检核对折表、两路冻结预测与池标签，应打印“自检通过”。主成绩在每折的主表测试行上评分，再按协议平均。十一套 80 折按折数合并的 **0.7586 / 23.88 / 32.40** 用于跨划分诊断。详见 [数据清单](docs/数据清单.md)。
+- 集成复算显式读取冻结根，随机五套应为 **0.731918 / 25.2525 / 34.1380**，并打印“全部对上”。表 10/11 脚本会复算各单路和组合，并写入 [集成对照 JSON](verify/ensemble_scores_20261215/集成真量子五套_91.json)。
+- 融合权重在主表外 1,044 条有效记录的折外预测上确定，预期表格权重中位数为 **0.67**。主表标签未进入融合权重的优化目标。两路基模型的逐折训练仍使用该折训练侧的主表记录。
 
-- `TDT/data/fixed.xlsx`：主表，1426 行，`Td(°C)` + `SMILES`。
-- `TDT/data/source/`：两篇来源文献的原始表。
-- `TDT/data/unique_random.xlsx`、`random.xlsx`、`test.xlsx` 是清洗中间产物。
+## 从训练输入重跑
 
-本项目仅供学习和研究使用。
+| 入口 | 前提与计算成本 |
+| --- | --- |
+| [tabpfn_91.py](code/server/tabpfn_91.py) | CPU，需 TabPFN v3.5 权重、TabPFN/PyTorch 环境和足够内存。 |
+| [gnn_91.py](code/server/gnn_91.py) | 按 CUDA GPU 环境准备，需 Chemprop 2.2.1 和 PE2 最佳权重。每折训练三个种子。 |
+| [ens4_91.py](code/server/ens4_91.py) | CPU，需 scikit-learn 和 XGBoost。训练输入齐备，无需外部神经网络权重。已完成单折冒烟验证，50 折全量尚未重跑。 |
+
+单折和全量命令、运行时输出位置及复算方式见 [复现命令](docs/复现命令.md)。`weights/` 仅发布 [权重清单](weights/权重清单.md)，列明获取渠道、大小与 SHA-256。PE2 继续预训练代码与数据、拒识和区间原型源码、主动学习原始材料均不在此发布范围内。
+
+本项目代码采用 [MIT 许可证](LICENSE)。第三方数据和上游模型继续适用各自来源的条款。数据来源字段及使用边界见 [数据清单](docs/数据清单.md#来源与使用边界)。
